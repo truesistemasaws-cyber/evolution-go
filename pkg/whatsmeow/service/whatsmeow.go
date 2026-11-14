@@ -21,7 +21,6 @@ import (
 	"golang.org/x/image/webp"
 	"google.golang.org/protobuf/proto"
 
-	_ "github.com/lib/pq"
 	"github.com/patrickmn/go-cache"
 	"github.com/skip2/go-qrcode"
 	"go.mau.fi/whatsmeow"
@@ -97,8 +96,7 @@ type whatsmeowService struct {
 	natsProducer       producer_interfaces.Producer
 	loggerWrapper      *logger_wrapper.LoggerManager
 	passkeyCeremony    *ceremony.Store
-	deviceContainer    *deviceContainerHolder
-	runs               *instanceRuns
+	runs *instanceRuns
 }
 
 // instanceRuns makes sure one instance has a single live StartClient. A newer
@@ -109,13 +107,12 @@ type instanceRuns struct {
 	activeGen map[string]uint64
 }
 
-// deviceContainerHolder shares one whatsmeow device container across all clients.
-// A container per StartClient opens a new unbounded *sql.DB that is never closed,
-// exhausting Postgres connections on every reconnect/QR restart.
-type deviceContainerHolder struct {
-	mu        sync.Mutex
-	container *sqlstore.Container
-}
+// Shared by every StartClient: a container per call opens a pool that is never
+// closed. Only success is memoized, so a failed creation is retried next call.
+var (
+	sharedAuthContainer   *sqlstore.Container
+	sharedAuthContainerMu sync.Mutex
+)
 
 type MyClient struct {
 	service            WhatsmeowService
@@ -320,13 +317,12 @@ func (w whatsmeowService) ForceUpdateJid(instanceId string, number string) error
 	return nil
 }
 
-func (w whatsmeowService) getDeviceContainer() (*sqlstore.Container, error) {
-	h := w.deviceContainer
-	h.mu.Lock()
-	defer h.mu.Unlock()
+func (w whatsmeowService) getAuthContainer() (*sqlstore.Container, error) {
+	sharedAuthContainerMu.Lock()
+	defer sharedAuthContainerMu.Unlock()
 
-	if h.container != nil {
-		return h.container, nil
+	if sharedAuthContainer != nil {
+		return sharedAuthContainer, nil
 	}
 
 	var dbLog waLog.Logger
@@ -335,19 +331,41 @@ func (w whatsmeowService) getDeviceContainer() (*sqlstore.Container, error) {
 	}
 
 	var container *sqlstore.Container
-	var err error
-	if w.config.PostgresAuthDB != "" && w.authDB != nil {
+	var ownDB *sql.DB
+
+	if w.config.PostgresAuthDB != "" {
+		// Reuse the pool main.go opened and capped; a second pool on the same
+		// DSN would raise the connection ceiling.
+		if w.authDB == nil {
+			return nil, fmt.Errorf("POSTGRES_AUTH_DB is set but the auth database pool was not initialized")
+		}
 		container = sqlstore.NewWithDB(w.authDB, "postgres", dbLog)
-		err = container.Upgrade(context.Background())
 	} else {
 		dsn := fmt.Sprintf("file:%s/dbdata/main.db?_pragma=foreign_keys(1)&_busy_timeout=5000&cache=shared&mode=rwc&_journal_mode=WAL", w.exPath)
-		container, err = sqlstore.New(context.Background(), "sqlite", dsn, dbLog)
-	}
-	if err != nil {
-		return nil, err
+		db, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			return nil, fmt.Errorf("failed to open auth database: %w", err)
+		}
+		// Process-wide cap shared by all instances. Fix the DSN before raising it:
+		// modernc ignores _journal_mode and _busy_timeout, so WAL is never enabled.
+		db.SetMaxOpenConns(1)
+		ownDB = db
+		container = sqlstore.NewWithDB(db, "sqlite", dbLog)
 	}
 
-	h.container = container
+	// Upgrade runs under the mutex: without a deadline, a server that accepts TCP
+	// but never answers would stall every StartClient behind it.
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := container.Upgrade(ctx); err != nil {
+		// Close only what this call opened; the Postgres pool belongs to main.
+		if ownDB != nil {
+			_ = ownDB.Close()
+		}
+		return nil, fmt.Errorf("failed to upgrade auth database: %w", err)
+	}
+
+	sharedAuthContainer = container
 	return container, nil
 }
 
@@ -412,9 +430,9 @@ func (w whatsmeowService) StartClient(cd *ClientData) {
 		return
 	}
 
-	container, err := w.getDeviceContainer()
+	container, err := w.getAuthContainer()
 	if err != nil {
-		w.loggerWrapper.GetLogger(cd.Instance.Id).LogError("[%s] Failed to create container: %v", cd.Instance.Id, err)
+		w.loggerWrapper.GetLogger(id).LogError("[%s] Failed to get auth container: %v", id, err)
 		return
 	}
 
@@ -2943,9 +2961,8 @@ func NewWhatsmeowService(
 		processedMessages:  cache.New(30*time.Minute, 1*time.Hour),
 		natsProducer:       natsProducer,
 		loggerWrapper:      loggerWrapper,
-		passkeyCeremony:    ceremony.NewStore(),
-		deviceContainer:    &deviceContainerHolder{},
-		runs:               newInstanceRuns(),
+		passkeyCeremony: ceremony.NewStore(),
+		runs:            newInstanceRuns(),
 	}
 }
 
