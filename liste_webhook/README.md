@@ -68,4 +68,6 @@ Cada conexão pode filtrar por `instance` e/ou `event`. Sem filtros, recebe toda
 
 Por padrão o serviço mantém os últimos eventos em memória. Defina `EVENTS_FILE=/data/events.jsonl` e monte um volume persistente para sobreviver a reinícios. O arquivo é JSON Lines e pode ser ingerido posteriormente por banco, fila ou pipeline de IA.
 
+Na Railway, o volume é montado com propriedade de `root`; por isso a imagem executa o binário com o usuário padrão do container para conseguir gravar em `/data`.
+
 Em múltiplas réplicas, use apenas uma réplica com arquivo local. Para escalar horizontalmente, o próximo passo é trocar o armazenamento por PostgreSQL/Redis ou publicar os eventos em uma fila.
