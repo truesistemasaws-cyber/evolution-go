@@ -77,3 +77,18 @@ func TestAcceptsTokenInQueryString(t *testing.T) {
 		t.Fatalf("status = %d", w.Code)
 	}
 }
+
+func TestAcceptsEvolutionGoInstanceFields(t *testing.T) {
+	h, _ := NewHub(10, "")
+	s := &Server{hub: h, webhookToken: "secret", maxBody: 2048}
+	r := httptest.NewRequest(http.MethodPost, "/webhook?token=secret", strings.NewReader(`{"event":"Message","instanceId":"uuid-1","instanceName":"87_sdr_muse","data":{"Message":{"conversation":"mensagem real"}}}`))
+	w := httptest.NewRecorder()
+	s.routes().ServeHTTP(w, r)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("status = %d body=%s", w.Code, w.Body.String())
+	}
+	events := h.Recent("87_sdr_muse", "Message", 10)
+	if len(events) != 1 {
+		t.Fatalf("events = %d", len(events))
+	}
+}

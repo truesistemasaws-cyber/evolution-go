@@ -182,9 +182,11 @@ func (s *Server) receive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var envelope struct {
-		Event    string          `json:"event"`
-		Instance string          `json:"instance"`
-		Data     json.RawMessage `json:"data"`
+		Event        string          `json:"event"`
+		Instance     string          `json:"instance"`
+		InstanceID   string          `json:"instanceId"`
+		InstanceName string          `json:"instanceName"`
+		Data         json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid payload"})
@@ -193,6 +195,12 @@ func (s *Server) receive(w http.ResponseWriter, r *http.Request) {
 	instance := strings.TrimSpace(r.PathValue("instance"))
 	if instance == "" {
 		instance = strings.TrimSpace(envelope.Instance)
+	}
+	if instance == "" {
+		instance = strings.TrimSpace(envelope.InstanceName)
+	}
+	if instance == "" {
+		instance = strings.TrimSpace(envelope.InstanceID)
 	}
 	if instance == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "instance is required in URL or payload"})
