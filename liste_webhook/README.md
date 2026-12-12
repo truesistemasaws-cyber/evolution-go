@@ -4,6 +4,7 @@ Serviço independente para receber todos os eventos webhook das instâncias Evol
 
 ## Endpoints
 
+- `GET /` — painel web de eventos e conversas em tempo real.
 - `GET /health` — verificação pública de saúde.
 - `POST /webhook` — recebe o payload padrão, usando `instance` do JSON.
 - `POST /webhook/{instance}` — recebe o evento e usa a instância da URL.

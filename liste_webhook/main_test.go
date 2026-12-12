@@ -1,11 +1,24 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestDashboard(t *testing.T) {
+	h, _ := NewHub(10, "")
+	s := &Server{hub: h, maxBody: 1024}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	w := httptest.NewRecorder()
+	s.routes().ServeHTTP(w, r)
+	body, _ := io.ReadAll(w.Result().Body)
+	if w.Code != http.StatusOK || !strings.Contains(string(body), "Webhook EvolutionGo") {
+		t.Fatalf("dashboard unavailable: status=%d", w.Code)
+	}
+}
 
 func TestReceiveAndList(t *testing.T) {
 	h, err := NewHub(10, "")

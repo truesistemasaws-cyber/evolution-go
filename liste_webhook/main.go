@@ -147,12 +147,19 @@ type Server struct {
 
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /", s.dashboard)
 	mux.HandleFunc("GET /health", s.health)
 	mux.HandleFunc("POST /webhook", s.receive)
 	mux.HandleFunc("POST /webhook/{instance}", s.receive)
 	mux.HandleFunc("GET /events", s.authorizeConsumer(s.events))
 	mux.HandleFunc("GET /stream", s.authorizeConsumer(s.stream))
 	return logging(mux)
+}
+
+func (s *Server) dashboard(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, dashboardHTML)
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
@@ -325,3 +332,27 @@ func main() {
 	log.Printf("liste_webhook listening on :%s", port)
 	log.Fatal(server.ListenAndServe())
 }
+
+const dashboardHTML = `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EvolutionGo · Webhook ao vivo</title>
+<style>
+:root{color-scheme:dark;--bg:#07111f;--panel:#0d1b2d;--line:#20334a;--text:#e7eef7;--muted:#91a4ba;--green:#36d399;--blue:#5aa9ff;--red:#fb7185}*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#07111f,#0c1728);color:var(--text);font:14px system-ui,sans-serif}main{max-width:1200px;margin:auto;padding:24px}.top{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:20px}h1{margin:0;font-size:25px}.sub{color:var(--muted);margin-top:5px}.status{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);padding:9px 13px;border-radius:99px}.dot{width:9px;height:9px;border-radius:50%;background:var(--red)}.online .dot{background:var(--green);box-shadow:0 0 12px var(--green)}.controls{display:grid;grid-template-columns:2fr 1fr 1fr auto auto;gap:10px;background:var(--panel);border:1px solid var(--line);padding:14px;border-radius:14px;margin-bottom:16px}input,button{border:1px solid var(--line);border-radius:9px;background:#081423;color:var(--text);padding:11px 12px}button{cursor:pointer;background:#123152}button.primary{background:#1768ac}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}.stat strong{display:block;font-size:21px}.stat span{color:var(--muted)}#events{display:flex;flex-direction:column;gap:10px}.event{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:10px;padding:13px}.meta{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.tag{background:#102d48;color:#a9d5ff;padding:3px 8px;border-radius:99px}.time{color:var(--muted);margin-left:auto}.message{font-size:16px;margin:10px 0 5px;white-space:pre-wrap}.small{color:var(--muted)}details{margin-top:8px}pre{overflow:auto;background:#06101c;padding:10px;border-radius:8px;color:#b9caDC}.empty{text-align:center;color:var(--muted);padding:60px 20px}@media(max-width:800px){.controls{grid-template-columns:1fr}.stats{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}.time{margin-left:0}}
+</style></head>
+<body><main>
+<div class="top"><div><h1>Webhook EvolutionGo</h1><div class="sub">Conversas e eventos de todas as instâncias em tempo real</div></div><div id="status" class="status"><i class="dot"></i><span>Desconectado</span></div></div>
+<div class="controls"><input id="key" type="password" placeholder="CONSUMER_API_KEY"><input id="instance" placeholder="Filtrar instância"><input id="type" placeholder="Evento (ex: Message)"><button class="primary" id="connect">Conectar</button><button id="clear">Limpar tela</button></div>
+<div class="stats"><div class="stat"><strong id="total">0</strong><span>eventos exibidos</span></div><div class="stat"><strong id="messages">0</strong><span>mensagens</span></div><div class="stat"><strong id="instances">0</strong><span>instâncias ativas</span></div></div>
+<section id="events"><div class="empty">Informe a chave de consumo e clique em Conectar.</div></section>
+</main><script>
+const $=id=>document.getElementById(id), box=$('events'), seen=new Set();let source,total=0,messages=0;
+$('key').value=localStorage.getItem('lw_consumer_key')||'';
+function query(){const q=new URLSearchParams({token:$('key').value});if($('instance').value)q.set('instance',$('instance').value);if($('type').value)q.set('event',$('type').value);return q}
+function textOf(e){const d=e.data||{},m=d.message||d.Message||{};return m.conversation||m.extendedTextMessage?.text||m.imageMessage?.caption||m.videoMessage?.caption||d.text||''}
+function render(e,prepend=true){if(seen.has(e.id))return;seen.add(e.id);if(box.querySelector('.empty'))box.innerHTML='';const el=document.createElement('article');el.className='event';const txt=textOf(e);el.innerHTML='<div class="meta"><b>'+esc(e.instance)+'</b><span class="tag">'+esc(e.event)+'</span><span class="time">'+new Date(e.receivedAt).toLocaleString('pt-BR')+'</span></div>'+(txt?'<div class="message">'+esc(txt)+'</div>':'')+'<div class="small">ID '+esc(e.id)+'</div><details><summary>Ver payload</summary><pre>'+esc(JSON.stringify(e.payload,null,2))+'</pre></details>';prepend?box.prepend(el):box.append(el);total++;if(/message/i.test(e.event))messages++;$('total').textContent=total;$('messages').textContent=messages;const set=new Set([...box.querySelectorAll('.meta b')].map(x=>x.textContent));$('instances').textContent=set.size}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function connect(){if(!$('key').value)return alert('Informe a CONSUMER_API_KEY');localStorage.setItem('lw_consumer_key',$('key').value);if(source)source.close();seen.clear();total=messages=0;box.innerHTML='';try{const r=await fetch('/events?'+query());if(!r.ok)throw Error('Chave inválida');const data=await r.json();[...data.events].reverse().forEach(e=>render(e,false));}catch(e){box.innerHTML='<div class="empty">'+esc(e.message)+'</div>';return}source=new EventSource('/stream?'+query());source.onopen=()=>{$('status').classList.add('online');$('status').querySelector('span').textContent='Ao vivo'};source.addEventListener('webhook',x=>render(JSON.parse(x.data)));source.onerror=()=>{$('status').classList.remove('online');$('status').querySelector('span').textContent='Reconectando…'}}
+$('connect').onclick=connect;$('clear').onclick=()=>{box.innerHTML='<div class="empty">Tela limpa. Novos eventos aparecerão aqui.</div>';seen.clear();total=messages=0;$('total').textContent=$('messages').textContent=$('instances').textContent='0'};
+</script></body></html>`
