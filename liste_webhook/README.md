@@ -44,7 +44,7 @@ Para identificar pela URL de cada instância, use ao conectar a instância:
 }
 ```
 
-A EvolutionGo atual não envia um header secreto automaticamente. Para produção, a opção recomendada é colocar o segredo na URL por instância atrás de um gateway, ou deixar `WEBHOOK_TOKEN` vazio e restringir a entrada por rede/gateway. Se um proxy adicionar `X-Webhook-Token`, defina `WEBHOOK_TOKEN` e o serviço fará a validação.
+A EvolutionGo atual não envia um header secreto automaticamente. Inclua o segredo na URL como `?token=SEU_WEBHOOK_TOKEN`, por exemplo `https://SEU-DOMINIO/webhook?token=...`. Headers `X-Webhook-Token` e `Authorization: Bearer` também são aceitos.
 
 ## Consumo por agente SDR
 

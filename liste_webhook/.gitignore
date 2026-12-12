@@ -1,3 +1,4 @@
 .env
 data/
 liste_webhook
+.gocache/

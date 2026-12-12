@@ -258,6 +258,9 @@ func (s *Server) authorizeConsumer(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func token(r *http.Request) string {
+	if v := strings.TrimSpace(r.URL.Query().Get("token")); v != "" {
+		return v
+	}
 	if v := strings.TrimSpace(r.Header.Get("X-Webhook-Token")); v != "" {
 		return v
 	}

@@ -53,3 +53,14 @@ func TestRejectsInvalidToken(t *testing.T) {
 		t.Fatalf("status = %d", w.Code)
 	}
 }
+
+func TestAcceptsTokenInQueryString(t *testing.T) {
+	h, _ := NewHub(10, "")
+	s := &Server{hub: h, webhookToken: "secret", maxBody: 1024}
+	r := httptest.NewRequest(http.MethodPost, "/webhook?token=secret", strings.NewReader(`{"instance":"x","event":"Message"}`))
+	w := httptest.NewRecorder()
+	s.routes().ServeHTTP(w, r)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("status = %d", w.Code)
+	}
+}
